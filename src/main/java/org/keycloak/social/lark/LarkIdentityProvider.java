@@ -122,17 +122,26 @@ public class LarkIdentityProvider extends AbstractOAuth2IdentityProvider<LarkIde
 
     @Override
     protected BrokeredIdentityContext extractIdentityFromProfile(EventBuilder event, JsonNode profile) {
-        JsonNode userInfo = profile.get("data");
-        String unionId = getJsonProperty(userInfo, "union_id");
-        String unionOrOpenID = unionId != null && !unionId.isEmpty() ? unionId : getJsonProperty(userInfo, "open_id");
-        BrokeredIdentityContext user = new BrokeredIdentityContext(unionOrOpenID, getConfig());
+        JsonNode userInfo = profile.path("data");
+        String userId = getFeishuId(userInfo, "user_id");
+        String federatedId = userId;
+        if (federatedId == null) {
+            federatedId = getFeishuId(userInfo, "union_id");
+        }
+        if (federatedId == null) {
+            federatedId = getFeishuId(userInfo, "open_id");
+        }
+        if (federatedId == null) {
+            throw new IdentityBrokerException("Feishu user info did not return a valid user_id, union_id or open_id");
+        }
+        BrokeredIdentityContext user = new BrokeredIdentityContext(federatedId, getConfig());
         String name = getJsonProperty(userInfo, "name");
         String email = getJsonProperty(userInfo, "enterprise_email");
         if (email == null || email.isEmpty()) {
             email = getJsonProperty(userInfo, "email");
         }
         user.setUsername(email);
-        user.setBrokerUserId(getJsonProperty(userInfo, "user_id"));
+        user.setBrokerUserId(userId);
         user.setModelUsername(email);
         user.setEmail(email);
         user.setUserAttribute(USER_ATTRIBUTE_PHONE_NUMBER, getJsonProperty(userInfo, "mobile"));
@@ -151,5 +160,10 @@ public class LarkIdentityProvider extends AbstractOAuth2IdentityProvider<LarkIde
         user.setIdp(this);
         AbstractJsonUserAttributeMapper.storeUserProfileForMapper(user, profile, getConfig().getAlias());
         return user;
+    }
+
+    private static String getFeishuId(JsonNode userInfo, String field) {
+        String id = userInfo.path(field).textValue();
+        return id != null && !id.isBlank() && id.equals(id.strip()) ? id : null;
     }
 }
